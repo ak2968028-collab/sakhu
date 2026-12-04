@@ -1,58 +1,81 @@
 "use client";
 
-import { WOOD_CATALOG } from "@/data/shop";
+import { useState } from "react";
 import { DoorOpen, Grid2x2, Layers, PanelTop } from "lucide-react";
+import { WOOD_CATALOG } from "@/data/shop";
 
-const ICONS = {
-  "u-door": DoorOpen,
-  "window-frame": Grid2x2,
-  "sakhu-beams": Layers,
-  shutters: PanelTop,
-} as const;
+const TILE_CONFIG: Record<
+  string,
+  { shortLabel: string; Icon: typeof DoorOpen }
+> = {
+  "u-door": { shortLabel: "U-Door", Icon: DoorOpen },
+  "window-frame": { shortLabel: "Window", Icon: Grid2x2 },
+  "sakhu-beams": { shortLabel: "Beams", Icon: Layers },
+  shutters: { shortLabel: "Shutter", Icon: PanelTop },
+};
 
 export function WoodCatalogGrid() {
-  const openTab = (tab: "draw" | "single") => {
-    window.dispatchEvent(new CustomEvent("open-calc-tab", { detail: tab }));
+  const [selectedId, setSelectedId] = useState(WOOD_CATALOG[0].id);
+
+  const handleSelect = (item: (typeof WOOD_CATALOG)[number]) => {
+    setSelectedId(item.id);
+    window.dispatchEvent(
+      new CustomEvent("open-calc-tab", {
+        detail: {
+          tab: item.calculatorTab,
+          widthIn: item.widthIn,
+          breadthIn: item.breadthIn,
+        },
+      })
+    );
     document.getElementById("calculator")?.scrollIntoView({ behavior: "smooth" });
   };
 
   return (
-    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-      {WOOD_CATALOG.map((item) => {
-        const Icon = ICONS[item.id as keyof typeof ICONS] ?? Layers;
-        return (
-          <article
-            key={item.id}
-            className="flex flex-col gap-3 rounded-2xl border border-[#e3d5c3] bg-white p-5 shadow-sm"
-          >
-            <div className="grid h-12 w-12 place-items-center rounded-xl bg-[#f3eadc] text-[#4a2c18]">
-              <Icon className="h-6 w-6" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-[#4a2c18]">{item.title}</h3>
-              <p className="text-xs font-semibold text-[#a64b1e]">{item.subtitle}</p>
-            </div>
-            <p className="flex-1 text-sm text-[#655344]">{item.description}</p>
-            <div className="flex flex-wrap gap-1.5">
-              {item.tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="rounded-md bg-[#f3eadc] px-2 py-0.5 text-xs font-semibold text-[#4a2c18]"
-                >
-                  {tag}
-                </span>
-              ))}
-            </div>
+    <div className="rounded-2xl border border-[#e3d5c3] bg-white p-3.5 shadow-sm sm:p-4">
+      <div className="mb-2.5 flex items-center justify-between px-0.5">
+        <span className="text-xs font-bold uppercase tracking-wider text-[#4a2c18]">
+          Select Wood / Frame
+        </span>
+        <span className="text-[11px] font-semibold text-[#a64b1e]">Tap icon to open</span>
+      </div>
+
+      <div className="grid grid-cols-4 gap-2 sm:gap-3">
+        {WOOD_CATALOG.map((item) => {
+          const cfg = TILE_CONFIG[item.id] ?? { shortLabel: item.title, Icon: Layers };
+          const Icon = cfg.Icon;
+          const isActive = selectedId === item.id;
+
+          return (
             <button
+              key={item.id}
               type="button"
-              onClick={() => openTab(item.calculatorTab)}
-              className="mt-1 cursor-pointer rounded-xl border border-[#e3d5c3] bg-white px-3.5 py-2 text-xs font-bold text-[#4a2c18] transition hover:border-[#7c4a26] hover:bg-[#f3eadc]"
+              onClick={() => handleSelect(item)}
+              className={`flex cursor-pointer flex-col items-center gap-1.5 rounded-2xl border p-2.5 text-center transition active:scale-95 ${
+                isActive
+                  ? "border-[#a64b1e] bg-[#fff7ef] shadow-xs"
+                  : "border-transparent bg-[#faf6f0] hover:border-[#decbb3]"
+              }`}
             >
-              Price {item.defaultSection}
+              <div
+                className={`grid h-11 w-11 place-items-center rounded-2xl transition sm:h-12 sm:w-12 ${
+                  isActive
+                    ? "bg-[#a64b1e] text-white"
+                    : "bg-[#f0e2cf] text-[#4a2c18]"
+                }`}
+              >
+                <Icon className="h-5 w-5 sm:h-6 sm:w-6" />
+              </div>
+              <span className="text-[11px] font-bold leading-tight text-[#241911] sm:text-xs">
+                {cfg.shortLabel}
+              </span>
+              <span className="text-[10px] font-semibold text-[#655344]">
+                {item.defaultSection}
+              </span>
             </button>
-          </article>
-        );
-      })}
+          );
+        })}
+      </div>
     </div>
   );
 }

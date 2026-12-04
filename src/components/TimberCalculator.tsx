@@ -1,15 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Calculator, Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Plus } from "lucide-react";
 import { SHOP_INFO } from "@/data/shop";
 import { calculateTimberPrice, formatINR, sumFtIn } from "@/lib/timber";
-import { ManualFrameDrawer, type DrawnWoodBar } from "@/components/ManualFrameDrawer";
-import {
-  QuotationBuilder,
-  createSampleQuotationItems,
-  type QuotationItem,
-} from "@/components/QuotationBuilder";
+import { ManualFrameDrawer, type LiveFrameData } from "@/components/ManualFrameDrawer";
+import { QuotationBuilder, type QuotationItem } from "@/components/QuotationBuilder";
 
 export type CalcTab = "draw" | "single";
 
@@ -20,6 +16,7 @@ function NumberInput({
   min = 0,
   max,
   step = 1,
+  integer = false,
 }: {
   label?: string;
   value: number;
@@ -27,18 +24,20 @@ function NumberInput({
   min?: number;
   max?: number;
   step?: number;
+  integer?: boolean;
 }) {
   return (
     <label className="flex flex-col gap-1 text-xs font-semibold text-[#655344]">
       {label && <span>{label}</span>}
       <input
         type="number"
+        inputMode={integer ? "numeric" : "decimal"}
         min={min}
         max={max}
         step={step}
         value={Number.isNaN(value) ? "" : value}
         onChange={(e) => onChange(parseFloat(e.target.value) || 0)}
-        className="w-full rounded-lg border border-[#d7c5ae] bg-white px-3 py-2 text-sm font-semibold text-[#241911] focus:border-[#a64b1e] focus:outline-none focus:ring-2 focus:ring-[#a64b1e]/20"
+        className="min-h-[42px] w-full rounded-lg border border-[#d7c5ae] bg-white px-3 py-2 text-base font-semibold text-[#241911] focus:border-[#a64b1e] focus:outline-none focus:ring-2 focus:ring-[#a64b1e]/20 sm:text-sm"
       />
     </label>
   );
@@ -47,6 +46,11 @@ function NumberInput({
 export function TimberCalculator() {
   const [activeTab, setActiveTab] = useState<CalcTab>("draw");
   const [rate, setRate] = useState<number>(SHOP_INFO.ratePerUnit);
+  const [presetSection, setPresetSection] = useState<{
+    widthIn: number;
+    breadthIn: number;
+    nonce: number;
+  } | null>(null);
 
   // Single Wood Piece State
   const [singleFt, setSingleFt] = useState(7);
@@ -55,74 +59,136 @@ export function TimberCalculator() {
   const [singleB, setSingleB] = useState(3);
   const [singleQty, setSingleQty] = useState(1);
 
-  // Pre-load the exact PDF quotation example
-  const [quotationItems, setQuotationItems] = useState<QuotationItem[]>(() =>
-    createSampleQuotationItems()
-  );
+  // Saved items in the quotation + real-time active frame synced live
+  const [savedItems, setSavedItems] = useState<QuotationItem[]>([]);
+  const [liveFrame, setLiveFrame] = useState<LiveFrameData | null>(null);
+  const [showLiveInQuotation, setShowLiveInQuotation] = useState(true);
 
   useEffect(() => {
     const handler = (e: Event) => {
-      const custom = e as CustomEvent<CalcTab>;
-      if (custom.detail) {
+      const custom = e as CustomEvent<
+        CalcTab | { tab: CalcTab; widthIn?: number; breadthIn?: number }
+      >;
+      if (!custom.detail) return;
+      if (typeof custom.detail === "string") {
         setActiveTab(custom.detail);
+      } else {
+        setActiveTab(custom.detail.tab);
+        if (custom.detail.widthIn && custom.detail.breadthIn) {
+          setPresetSection({
+            widthIn: custom.detail.widthIn,
+            breadthIn: custom.detail.breadthIn,
+            nonce: Date.now(),
+          });
+          setSingleW(custom.detail.widthIn);
+          setSingleB(custom.detail.breadthIn);
+        }
       }
     };
     window.addEventListener("open-calc-tab", handler);
     return () => window.removeEventListener("open-calc-tab", handler);
   }, []);
 
+  const handleLiveChange = useCallback((data: LiveFrameData, userInteracted: boolean) => {
+    setLiveFrame(data);
+    if (userInteracted) {
+      setShowLiveInQuotation(true);
+    }
+  }, []);
+
   const singleLen = sumFtIn([{ ft: singleFt, inch: singleIn }]);
   const singleCalc = calculateTimberPrice(singleLen.decimalFt, singleW, singleB, rate, singleQty);
 
-  const addFrameToQuotation = (item: {
-    title: string;
-    spec: string;
-    sectionLabel: string;
-    sizeSummary: string;
-    qty: number;
-    cft: number;
-    price: number;
-    bars: DrawnWoodBar[];
-  }) => {
-    const unitPrice = item.qty > 0 ? Math.round((item.price / item.qty) * 100) / 100 : item.price;
-    setQuotationItems((prev) => [
+  const combinedItems = useMemo(() => {
+    const list: QuotationItem[] = [...savedItems];
+    if (showLiveInQuotation && liveFrame && liveFrame.hasValidLength) {
+      list.push({
+        id: "live-current-frame",
+        description: liveFrame.title,
+        sizeLine: liveFrame.sizeSummary,
+        sectionLabel: liveFrame.sectionLabel,
+        qty: liveFrame.qty,
+        unitPrice: liveFrame.unitPrice,
+        bars: liveFrame.bars,
+        isLive: true,
+      });
+    }
+    return list;
+  }, [savedItems, showLiveInQuotation, liveFrame]);
+
+  const handleSaveCurrentAndAddAnother = (data: LiveFrameData) => {
+    if (!data.hasValidLength) return;
+    setSavedItems((prev) => [
       ...prev,
       {
-        id: `${Date.now()}-${Math.random()}`,
-        description: item.title,
-        sizeLine: item.sizeSummary,
-        sectionLabel: item.sectionLabel,
-        qty: item.qty,
-        unitPrice,
-        bars: item.bars,
+        id: `saved-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        description: data.title,
+        sizeLine: data.sizeSummary,
+        sectionLabel: data.sectionLabel,
+        qty: data.qty,
+        unitPrice: data.unitPrice,
+        bars: data.bars,
       },
     ]);
+    setShowLiveInQuotation(false);
     document.getElementById("quotation-sheet")?.scrollIntoView({ behavior: "smooth" });
   };
 
   const addQuotationItem = (item: Omit<QuotationItem, "id">) => {
-    setQuotationItems((prev) => [...prev, { ...item, id: `${Date.now()}-${Math.random()}` }]);
+    setSavedItems((prev) => [
+      ...prev,
+      { ...item, id: `saved-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` },
+    ]);
+  };
+
+  const handleRemoveItem = (id: string) => {
+    if (id === "live-current-frame") {
+      setShowLiveInQuotation(false);
+      return;
+    }
+    setSavedItems((prev) => prev.filter((x) => x.id !== id));
+  };
+
+  const handleUpdateItem = (id: string, patch: Partial<QuotationItem>) => {
+    if (id === "live-current-frame") {
+      if (liveFrame) {
+        setSavedItems((prev) => [
+          ...prev,
+          {
+            id: `saved-${Date.now()}`,
+            description: patch.description ?? liveFrame.title,
+            sizeLine: patch.sizeLine ?? liveFrame.sizeSummary,
+            sectionLabel: patch.sectionLabel ?? liveFrame.sectionLabel,
+            qty: patch.qty ?? liveFrame.qty,
+            unitPrice: patch.unitPrice ?? liveFrame.unitPrice,
+            bars: liveFrame.bars,
+          },
+        ]);
+        setShowLiveInQuotation(false);
+      }
+      return;
+    }
+    setSavedItems((prev) => prev.map((x) => (x.id === id ? { ...x, ...patch } : x)));
   };
 
   return (
-    <section id="calculator" className="border-y border-[#e3d5c3] bg-[#f3eadc] py-14 print:border-0 print:bg-white print:py-0">
-      <div className="mx-auto w-[min(1160px,92%)]">
-        <div className="no-print mb-6 flex flex-wrap items-end justify-between gap-4">
+    <section
+      id="calculator"
+      className="border-y border-[#e3d5c3] bg-[#f3eadc] py-6 sm:py-10 print:border-0 print:bg-white print:py-0"
+    >
+      <div className="mx-auto w-[min(1160px,94%)]">
+        <div className="no-print mb-4 flex items-end justify-between gap-3">
           <div>
-            <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-[#e6d2b8] px-3 py-1 text-xs font-bold text-[#4a2c18]">
-              <Calculator className="h-3.5 w-3.5" />
-              Draw Frame &amp; Build Quotation
-            </div>
-            <h2 className="text-2xl font-bold text-[#4a2c18] sm:text-3xl">
-              Manual Frame Designer &amp; Quotation Bill
+            <h2 className="text-lg font-bold text-[#4a2c18] sm:text-2xl">
+              Draw Frame &amp; Quotation
             </h2>
-            <p className="mt-1 text-sm text-[#655344]">
-              Draw any door, window, or custom shape, enter sizes for each drawn piece, and generate your printable bill.
+            <p className="text-xs text-[#655344]">
+              Draw lines, enter sizes, and print or share quotation.
             </p>
           </div>
-          <div className="min-w-[190px]">
+          <div className="w-[130px] sm:w-[170px]">
             <NumberInput
-              label="Sakhu Rate (₹)"
+              label="Rate (₹)"
               value={rate}
               onChange={(v) => setRate(Math.max(1, v))}
               min={1}
@@ -132,19 +198,18 @@ export function TimberCalculator() {
         </div>
 
         <div className="no-print overflow-hidden rounded-2xl border border-[#e3d5c3] bg-white shadow-lg">
-          {/* Tabs */}
-          <div className="flex flex-wrap gap-1.5 border-b border-[#e3d5c3] bg-[#efe4d4] p-2">
+          <div className="grid grid-cols-2 gap-1.5 border-b border-[#e3d5c3] bg-[#efe4d4] p-2">
             {(
               [
-                { id: "draw", label: "Draw Door / Window Frame" },
-                { id: "single", label: "Single Wood Piece" },
+                { id: "draw", label: "Draw Frame" },
+                { id: "single", label: "Single Wood" },
               ] as const
             ).map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex-1 basis-[210px] cursor-pointer rounded-xl px-4 py-2.5 text-sm font-bold transition ${
+                className={`min-h-[44px] cursor-pointer rounded-xl px-3 py-2.5 text-xs font-bold transition sm:text-sm ${
                   activeTab === tab.id
                     ? "bg-white text-[#4a2c18] shadow-sm"
                     : "text-[#655344] hover:bg-white/50"
@@ -155,9 +220,14 @@ export function TimberCalculator() {
             ))}
           </div>
 
-          <div className="p-5 sm:p-6">
+          <div className="p-3.5 sm:p-6">
             {activeTab === "draw" && (
-              <ManualFrameDrawer rate={rate} onAddToEstimate={addFrameToQuotation} />
+              <ManualFrameDrawer
+                rate={rate}
+                presetSection={presetSection}
+                onAddToQuotation={handleSaveCurrentAndAddAnother}
+                onLiveChange={handleLiveChange}
+              />
             )}
 
             {activeTab === "single" && (
@@ -189,7 +259,7 @@ export function TimberCalculator() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                       <NumberInput label="Length (Feet)" value={singleFt} onChange={setSingleFt} step={0.5} />
                       <NumberInput label="Extra Inches" value={singleIn} onChange={setSingleIn} max={11.9} step={0.5} />
                       <NumberInput label="Width (Inches)" value={singleW} onChange={setSingleW} min={0.5} step={0.25} />
@@ -199,6 +269,7 @@ export function TimberCalculator() {
                         value={singleQty}
                         onChange={(v) => setSingleQty(Math.max(1, Math.floor(v)))}
                         min={1}
+                        integer
                       />
                     </div>
                   </div>
@@ -215,7 +286,7 @@ export function TimberCalculator() {
                       });
                       document.getElementById("quotation-sheet")?.scrollIntoView({ behavior: "smooth" });
                     }}
-                    className="inline-flex w-fit cursor-pointer items-center gap-2 rounded-xl bg-[#a64b1e] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#883b15]"
+                    className="inline-flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#a64b1e] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#883b15] sm:w-fit"
                   >
                     <Plus className="h-4 w-4" />
                     Add Wood to Quotation
@@ -267,18 +338,16 @@ export function TimberCalculator() {
           </div>
         </div>
 
-        {/* Quotation Builder matching PDF */}
+        {/* Real-Time White A4 Quotation */}
         <QuotationBuilder
-          items={quotationItems}
+          items={combinedItems}
           onAddItem={addQuotationItem}
-          onRemoveItem={(id) => setQuotationItems((prev) => prev.filter((x) => x.id !== id))}
-          onClear={() => setQuotationItems([])}
-          onLoadSample={() => setQuotationItems(createSampleQuotationItems())}
-          onUpdateItem={(id, patch) =>
-            setQuotationItems((prev) =>
-              prev.map((x) => (x.id === id ? { ...x, ...patch } : x))
-            )
-          }
+          onRemoveItem={handleRemoveItem}
+          onClear={() => {
+            setSavedItems([]);
+            setShowLiveInQuotation(false);
+          }}
+          onUpdateItem={handleUpdateItem}
         />
       </div>
     </section>

@@ -1,0 +1,24 @@
+{
+  "name": "M/S Mohd. Iliyas Suhail Alam — Sakhu Wood Shop",
+  "short_name": "Sakhu Wood",
+  "description": "Desi Sakhu Wood Shop • Manual Door & Window Frame Designer and Quotation App",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#faf6f0",
+  "theme_color": "#4a2c18",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

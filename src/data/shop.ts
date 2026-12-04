@@ -9,18 +9,34 @@ export interface WoodProduct {
   title: string;
   subtitle: string;
   description: string;
-  tags: string[];
   calculatorTab: "draw" | "single";
   defaultSection: string;
+  widthIn: number;
+  breadthIn: number;
 }
+
+export interface WoodSectionPreset {
+  label: string;
+  widthIn: number;
+  breadthIn: number;
+}
+
+export const COMMON_WOOD_SECTIONS: WoodSectionPreset[] = [
+  { label: '5" × 3" — Standard Door Frame', widthIn: 5, breadthIn: 3 },
+  { label: '4" × 3" — Room Door / Window Frame', widthIn: 4, breadthIn: 3 },
+  { label: '6" × 3" — Heavy Main Door Frame', widthIn: 6, breadthIn: 3 },
+  { label: '9" × 6" — Heavy Chaukhat / Beam', widthIn: 9, breadthIn: 6 },
+  { label: '5" × 2.5" — Window / Partition', widthIn: 5, breadthIn: 2.5 },
+  { label: '4" × 2.5" — Light Window / Ventilator', widthIn: 4, breadthIn: 2.5 },
+];
 
 export const SHOP_INFO = {
   name: "M/S MOHD. ILIYAS SUHAIL ALAM",
   gstin: "09AAPFM7234D1Z3",
   tagline: "Original Desi Sakhu (Sal) • Doors, Windows & Chaukhat",
   ratePerUnit: 4500,
-  mapsShortUrl: "https://maps.app.goo.gl/n9UnLWR11tFPXLCMA",
-  mapsEmbedUrl: "",
+  mapsEmbedUrl:
+    "https://maps.google.com/maps?q=Bahramghat%20Ganeshpur%2C%20Ramnagar%2C%20Barabanki%2C%20Uttar%20Pradesh%20225201&t=&z=15&ie=UTF8&iwloc=&output=embed",
   address: "Bahramghat Ganeshpur, Ramnagar, Barabanki, Uttar Pradesh - 225201",
   phone: "",
   hours: "Open Daily • Timber Yard & Frame Workshop",
@@ -38,20 +54,22 @@ export const WOOD_CATALOG: WoodProduct[] = [
     title: "U-Type Door Frame (Chaukhat)",
     subtitle: "3-Piece or Custom Drawn Frame",
     description:
-      "Opposite U-shape Desi Sakhu door frame or custom design. Draw your exact door layout and enter each wood piece size.",
-    tags: ["Custom Draw", "Common 5\" × 3\"", "Desi Sakhu"],
+      "Opposite U-shape Desi Sakhu door frame. Draw your door layout and choose your common wood size (e.g. 5\" × 3\" or 6\" × 3\").",
     calculatorTab: "draw",
-    defaultSection: "Door Frame",
+    defaultSection: '5" × 3"',
+    widthIn: 5,
+    breadthIn: 3,
   },
   {
     id: "window-frame",
     title: "Sakhu Window Frames (Khidki)",
     subtitle: "Box Frame + Mullions / Bars",
     description:
-      "Heavy-duty Desi Sakhu window chaukhat. Sketch your window with as many bars or dividers as needed and price it instantly.",
-    tags: ["Any Bars / Design", "4\" × 3\" / 5\" × 3\"", "Desi Sakhu"],
+      "Heavy-duty Desi Sakhu window chaukhat. Sketch your window with center bars and set its common wood size (e.g. 4\" × 3\").",
     calculatorTab: "draw",
-    defaultSection: "Window Frame",
+    defaultSection: '4" × 3"',
+    widthIn: 4,
+    breadthIn: 3,
   },
   {
     id: "sakhu-beams",
@@ -59,21 +77,29 @@ export const WOOD_CATALOG: WoodProduct[] = [
     subtitle: "Custom Cut Timber Logs & Patti",
     description:
       "Seasoned Desi Sakhu (Sal) wood cut to exact length, width, and thickness at ₹4,500 rate.",
-    tags: ["₹4,500 Rate", "7 ft / 8 ft / Custom", "Heartwood"],
     calculatorTab: "single",
-    defaultSection: "Single Wood",
+    defaultSection: '5" × 3"',
+    widthIn: 5,
+    breadthIn: 3,
   },
   {
     id: "shutters",
     title: "Door & Window Shutters (Palla)",
     subtitle: "Solid Wood Panels & Planks",
     description:
-      "Matching Desi Sakhu door shutters, window panels, and custom joinery crafted in our workshop to fit your frame.",
-    tags: ["Solid Sakhu", "Custom Joinery", "Termite Resistant"],
+      "Matching Desi Sakhu door shutters, window panels, and custom joinery crafted in our workshop.",
     calculatorTab: "draw",
-    defaultSection: "Custom Frame",
+    defaultSection: '6" × 3"',
+    widthIn: 6,
+    breadthIn: 3,
   },
 ];
 
-// Photos imported from Google Maps will be placed in public/photos/ and listed here
-export const SHOP_PHOTOS: ShopPhoto[] = [];
+// Photos in public/photos/
+export const SHOP_PHOTOS: ShopPhoto[] = [
+  {
+    src: "/photos/shop-signboard.jpg",
+    caption: "M/S MOHD. ILIYAS SUHAIL ALAM — Bahramghat Ganeshpur, Barabanki",
+    category: "Shop",
+  },
+];
