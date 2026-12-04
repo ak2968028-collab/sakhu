@@ -1,7 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Eraser, Pencil, Plus, Trash2, Undo2, X } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Copy,
+  Eraser,
+  Pencil,
+  Plus,
+  Trash2,
+  Undo2,
+  X,
+} from "lucide-react";
 import { COMMON_WOOD_SECTIONS } from "@/data/shop";
 import { calculateTimberPrice, formatINR, sumFtIn } from "@/lib/timber";
 
@@ -13,6 +24,7 @@ export interface DrawnWoodBar {
   y2: number;
   ft: number;
   inch: number;
+  label?: string;
 }
 
 export interface LiveFrameData {
@@ -32,7 +44,7 @@ interface Point {
 }
 
 const SVG_W = 440;
-const SVG_H = 320;
+const SVG_H = 300;
 const GRID = 20;
 
 function snapToGrid(v: number, max: number): number {
@@ -41,6 +53,7 @@ function snapToGrid(v: number, max: number): number {
 }
 
 function getOrientationLabel(bar: DrawnWoodBar): string {
+  if (bar.label) return bar.label;
   const dx = Math.abs(bar.x2 - bar.x1);
   const dy = Math.abs(bar.y2 - bar.y1);
   if (dx > dy * 2) return "Horizontal";
@@ -64,6 +77,61 @@ function snapEndpoint(start: Point, current: Point, straightLock: boolean): Poin
   return { x, y };
 }
 
+type FrameTemplate = "blank" | "u-door" | "door-box" | "window-1" | "window-2";
+
+const TEMPLATE_META: Record<
+  FrameTemplate,
+  { label: string; w: number; b: number; bars: Omit<DrawnWoodBar, "id">[] }
+> = {
+  blank: { label: "Blank", w: 5, b: 3, bars: [] },
+  "u-door": {
+    label: "U-Door",
+    w: 5,
+    b: 3,
+    bars: [
+      { x1: 120, y1: 50, x2: 120, y2: 260, ft: 7, inch: 0, label: "Left Side" },
+      { x1: 320, y1: 50, x2: 320, y2: 260, ft: 7, inch: 0, label: "Right Side" },
+      { x1: 120, y1: 50, x2: 320, y2: 50, ft: 3, inch: 6, label: "Top Head" },
+    ],
+  },
+  "door-box": {
+    label: "Full Box",
+    w: 5,
+    b: 3,
+    bars: [
+      { x1: 120, y1: 50, x2: 120, y2: 250, ft: 7, inch: 0, label: "Left Side" },
+      { x1: 320, y1: 50, x2: 320, y2: 250, ft: 7, inch: 0, label: "Right Side" },
+      { x1: 120, y1: 50, x2: 320, y2: 50, ft: 3, inch: 6, label: "Top Head" },
+      { x1: 120, y1: 250, x2: 320, y2: 250, ft: 3, inch: 6, label: "Bottom" },
+    ],
+  },
+  "window-1": {
+    label: "Window 1-Bar",
+    w: 4,
+    b: 3,
+    bars: [
+      { x1: 100, y1: 50, x2: 100, y2: 250, ft: 4, inch: 0, label: "Left Side" },
+      { x1: 340, y1: 50, x2: 340, y2: 250, ft: 4, inch: 0, label: "Right Side" },
+      { x1: 100, y1: 50, x2: 340, y2: 50, ft: 4, inch: 0, label: "Top" },
+      { x1: 100, y1: 250, x2: 340, y2: 250, ft: 4, inch: 0, label: "Bottom" },
+      { x1: 220, y1: 50, x2: 220, y2: 250, ft: 4, inch: 0, label: "Center Bar" },
+    ],
+  },
+  "window-2": {
+    label: "Window 2-Bar",
+    w: 4,
+    b: 3,
+    bars: [
+      { x1: 80, y1: 50, x2: 80, y2: 250, ft: 4, inch: 0, label: "Left Side" },
+      { x1: 360, y1: 50, x2: 360, y2: 250, ft: 4, inch: 0, label: "Right Side" },
+      { x1: 80, y1: 50, x2: 360, y2: 50, ft: 5, inch: 0, label: "Top" },
+      { x1: 80, y1: 250, x2: 360, y2: 250, ft: 5, inch: 0, label: "Bottom" },
+      { x1: 173, y1: 50, x2: 173, y2: 250, ft: 4, inch: 0, label: "Bar 1" },
+      { x1: 267, y1: 50, x2: 267, y2: 250, ft: 4, inch: 0, label: "Bar 2" },
+    ],
+  },
+};
+
 export function ManualFrameDrawer({
   rate,
   presetSection,
@@ -78,20 +146,17 @@ export function ManualFrameDrawer({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const ftInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [bars, setBars] = useState<DrawnWoodBar[]>([
-    { id: "bar-1", x1: 120, y1: 50, x2: 120, y2: 270, ft: 7, inch: 0 },
-    { id: "bar-2", x1: 320, y1: 50, x2: 320, y2: 270, ft: 7, inch: 0 },
-    { id: "bar-3", x1: 120, y1: 50, x2: 320, y2: 50, ft: 3, inch: 6 },
-  ]);
-  const [straightLock, setStraightLock] = useState(true);
+  const [bars, setBars] = useState<DrawnWoodBar[]>(() =>
+    TEMPLATE_META["u-door"].bars.map((b, i) => ({ ...b, id: `init-${i}` }))
+  );
+  const [freehandMode, setFreehandMode] = useState(false);
+  const [straightLock] = useState(true);
   const [userInteracted, setUserInteracted] = useState(false);
 
-  // Drawing interaction
   const [dragStart, setDragStart] = useState<Point | null>(null);
   const [dragCurrent, setDragCurrent] = useState<Point | null>(null);
   const [tapStart, setTapStart] = useState<Point | null>(null);
 
-  // Immediate Size Prompt Modal when a line is drawn or tapped
   const [promptBarId, setPromptBarId] = useState<string | null>(null);
   const [draftFt, setDraftFt] = useState<string>("");
   const [draftIn, setDraftIn] = useState<string>("");
@@ -113,6 +178,10 @@ export function ManualFrameDrawer({
 
   const promptBarIndex = bars.findIndex((b) => b.id === promptBarId);
   const promptBar = promptBarIndex >= 0 ? bars[promptBarIndex] : null;
+  const previousSizedBar =
+    promptBarIndex > 0
+      ? [...bars.slice(0, promptBarIndex)].reverse().find((b) => b.ft > 0 || b.inch > 0)
+      : null;
 
   useEffect(() => {
     if (promptBarId) {
@@ -123,7 +192,6 @@ export function ManualFrameDrawer({
   const totalLen = sumFtIn(bars.map((b) => ({ ft: b.ft, inch: b.inch })));
   const calc = calculateTimberPrice(totalLen.decimalFt, widthIn, breadthIn, rate, qty);
 
-  // Sync every change immediately to the live Bill Preview
   useEffect(() => {
     const title =
       bars.length === 3
@@ -147,7 +215,20 @@ export function ManualFrameDrawer({
       },
       userInteracted
     );
-  }, [bars, widthIn, breadthIn, qty, rate, totalLen.normFt, totalLen.normIn, totalLen.decimalFt, calc.priceOne, calc.priceTotal, userInteracted, onLiveChange]);
+  }, [
+    bars,
+    widthIn,
+    breadthIn,
+    qty,
+    rate,
+    totalLen.normFt,
+    totalLen.normIn,
+    totalLen.decimalFt,
+    calc.priceOne,
+    calc.priceTotal,
+    userInteracted,
+    onLiveChange,
+  ]);
 
   const openSizePrompt = (bar: DrawnWoodBar) => {
     setPromptBarId(bar.id);
@@ -155,24 +236,36 @@ export function ManualFrameDrawer({
     setDraftIn(bar.inch > 0 ? String(bar.inch) : "");
   };
 
-  const savePromptSize = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!promptBarId) return;
+  const commitDraftToPromptBar = (): DrawnWoodBar[] => {
+    if (!promptBarId) return bars;
     const ftVal = Math.max(0, parseFloat(draftFt) || 0);
     const inVal = Math.min(11.9, Math.max(0, parseFloat(draftIn) || 0));
     setUserInteracted(true);
-    setBars((prev) =>
-      prev.map((b) => (b.id === promptBarId ? { ...b, ft: ftVal, inch: inVal } : b))
-    );
+    const next = bars.map((b) => (b.id === promptBarId ? { ...b, ft: ftVal, inch: inVal } : b));
+    setBars(next);
+    return next;
+  };
+
+  const savePromptSize = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    commitDraftToPromptBar();
     setPromptBarId(null);
+  };
+
+  const saveAndNextBar = () => {
+    const nextBars = commitDraftToPromptBar();
+    const nextIndex = promptBarIndex + 1;
+    if (nextIndex < nextBars.length) {
+      openSizePrompt(nextBars[nextIndex]);
+    } else {
+      setPromptBarId(null);
+    }
   };
 
   const applyQuickPreset = (ft: number, inch: number) => {
     if (!promptBarId) return;
     setUserInteracted(true);
-    setBars((prev) =>
-      prev.map((b) => (b.id === promptBarId ? { ...b, ft, inch } : b))
-    );
+    setBars((prev) => prev.map((b) => (b.id === promptBarId ? { ...b, ft, inch } : b)));
     setPromptBarId(null);
   };
 
@@ -181,6 +274,54 @@ export function ManualFrameDrawer({
     setUserInteracted(true);
     setBars((prev) => prev.filter((b) => b.id !== promptBarId));
     setPromptBarId(null);
+  };
+
+  // 1-Tap Quick Add Wood Piece (Zero Finger-Aiming Needed!)
+  const quickAddBar = (kind: "vertical" | "horizontal" | "divider") => {
+    setUserInteracted(true);
+    const id = `bar-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const vertXs = [100, 340, 220, 160, 280];
+    const horizYs = [50, 250, 150, 100, 200];
+
+    const vertCount = bars.filter((b) => Math.abs(b.x2 - b.x1) < 20).length;
+    const horizCount = bars.filter((b) => Math.abs(b.y2 - b.y1) < 20).length;
+
+    let newBar: DrawnWoodBar;
+    if (kind === "vertical") {
+      const x = vertXs[vertCount % vertXs.length];
+      newBar = { id, x1: x, y1: 50, x2: x, y2: 250, ft: 0, inch: 0, label: `Vertical #${vertCount + 1}` };
+    } else if (kind === "horizontal") {
+      const y = horizYs[horizCount % horizYs.length];
+      newBar = { id, x1: 100, y1: y, x2: 340, y2: y, ft: 0, inch: 0, label: `Horizontal #${horizCount + 1}` };
+    } else {
+      const x = vertCount % 2 === 0 ? 220 : 170;
+      newBar = { id, x1: x, y1: 50, x2: x, y2: 250, ft: 0, inch: 0, label: "Center Bar" };
+    }
+
+    setBars((prev) => [...prev, newBar]);
+    openSizePrompt(newBar);
+  };
+
+  const loadTemplate = (type: FrameTemplate) => {
+    setTapStart(null);
+    setDragStart(null);
+    setDragCurrent(null);
+    setUserInteracted(true);
+    const tpl = TEMPLATE_META[type];
+    const nextBars = tpl.bars.map((b, i) => ({
+      ...b,
+      id: `${type}-${Date.now()}-${i}`,
+    }));
+    setBars(nextBars);
+    if (type !== "blank") {
+      setWidthIn(tpl.w);
+      setBreadthIn(tpl.b);
+      if (nextBars.length > 0) {
+        openSizePrompt(nextBars[0]);
+      }
+    } else {
+      setPromptBarId(null);
+    }
   };
 
   const getSvgPoint = (clientX: number, clientY: number): Point => {
@@ -195,7 +336,7 @@ export function ManualFrameDrawer({
     };
   };
 
-  const commitBar = (p1: Point, p2: Point) => {
+  const commitFreehandBar = (p1: Point, p2: Point) => {
     const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
     if (dist < GRID) return;
     const newId = `bar-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -210,16 +351,15 @@ export function ManualFrameDrawer({
     };
     setUserInteracted(true);
     setBars((prev) => [...prev, newBar]);
-    // Immediately ask for size right after drawing the line!
     openSizePrompt(newBar);
   };
 
   const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (promptBarId) return;
+    if (!freehandMode || promptBarId) return;
     const pt = getSvgPoint(e.clientX, e.clientY);
     if (tapStart) {
       const endPt = snapEndpoint(tapStart, pt, straightLock);
-      commitBar(tapStart, endPt);
+      commitFreehandBar(tapStart, endPt);
       setTapStart(null);
       setDragStart(null);
       setDragCurrent(null);
@@ -231,7 +371,7 @@ export function ManualFrameDrawer({
   };
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (promptBarId) return;
+    if (!freehandMode || promptBarId) return;
     const pt = getSvgPoint(e.clientX, e.clientY);
     if (dragStart) {
       setDragCurrent(snapEndpoint(dragStart, pt, straightLock));
@@ -241,13 +381,13 @@ export function ManualFrameDrawer({
   };
 
   const handlePointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!dragStart) return;
+    if (!freehandMode || !dragStart) return;
     const rawPt = getSvgPoint(e.clientX, e.clientY);
     const endPt = snapEndpoint(dragStart, rawPt, straightLock);
     const dist = Math.hypot(endPt.x - dragStart.x, endPt.y - dragStart.y);
 
     if (dist >= GRID) {
-      commitBar(dragStart, endPt);
+      commitFreehandBar(dragStart, endPt);
       setDragStart(null);
       setDragCurrent(null);
     } else {
@@ -257,88 +397,43 @@ export function ManualFrameDrawer({
     }
   };
 
-  const loadTemplate = (type: "blank" | "u-door" | "window") => {
-    setTapStart(null);
-    setDragStart(null);
-    setDragCurrent(null);
-    setPromptBarId(null);
-    setUserInteracted(true);
-    if (type === "blank") {
-      setBars([]);
-    } else if (type === "u-door") {
-      setBars([
-        { id: "d-1", x1: 120, y1: 50, x2: 120, y2: 270, ft: 7, inch: 0 },
-        { id: "d-2", x1: 320, y1: 50, x2: 320, y2: 270, ft: 7, inch: 0 },
-        { id: "d-3", x1: 120, y1: 50, x2: 320, y2: 50, ft: 3, inch: 6 },
-      ]);
-      setWidthIn(5);
-      setBreadthIn(3);
-    } else if (type === "window") {
-      setBars([
-        { id: "w-1", x1: 100, y1: 50, x2: 100, y2: 250, ft: 4, inch: 0 },
-        { id: "w-2", x1: 340, y1: 50, x2: 340, y2: 250, ft: 4, inch: 0 },
-        { id: "w-3", x1: 100, y1: 50, x2: 340, y2: 50, ft: 4, inch: 0 },
-        { id: "w-4", x1: 100, y1: 250, x2: 340, y2: 250, ft: 4, inch: 0 },
-        { id: "w-5", x1: 220, y1: 50, x2: 220, y2: 250, ft: 4, inch: 0 },
-      ]);
-      setWidthIn(4);
-      setBreadthIn(3);
-    }
-  };
-
   const activePreviewStart = dragStart || tapStart;
 
   return (
     <div className="grid gap-5 lg:grid-cols-[1.15fr_0.95fr] lg:gap-6">
-      {/* Left: Touch Drawing Canvas with Immediate Size Prompt Overlay */}
+      {/* Left: Easy 1-Tap Frame Builder + Optional Freehand Draw */}
       <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2 text-sm font-bold text-[#4a2c18]">
-            <Pencil className="h-4 w-4 shrink-0 text-[#a64b1e]" />
-            <span>Draw Line → Enter Size Immediately</span>
+        {/* Step 1: 1-Tap Frame Shape Presets */}
+        <div>
+          <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-[#4a2c18]">
+            <span>1. Pick Ready Shape (or Tap + Add Bar Below)</span>
+            {bars.length > 0 && (
+              <button
+                type="button"
+                onClick={() => openSizePrompt(bars[0])}
+                className="cursor-pointer text-[11px] font-bold text-[#a64b1e] underline"
+              >
+                Edit All Sizes
+              </button>
+            )}
           </div>
-          <div className="grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap">
-            <button
-              type="button"
-              onClick={() => loadTemplate("blank")}
-              className="min-h-[38px] cursor-pointer rounded-full border border-[#e3d5c3] bg-white px-3 py-1.5 text-xs font-semibold text-[#4a2c18] hover:border-[#a64b1e] active:bg-[#f3eadc]"
-            >
-              Blank
-            </button>
-            <button
-              type="button"
-              onClick={() => loadTemplate("u-door")}
-              className="min-h-[38px] cursor-pointer rounded-full border border-[#e3d5c3] bg-white px-3 py-1.5 text-xs font-semibold text-[#4a2c18] hover:border-[#a64b1e] active:bg-[#f3eadc]"
-            >
-              U-Door
-            </button>
-            <button
-              type="button"
-              onClick={() => loadTemplate("window")}
-              className="min-h-[38px] cursor-pointer rounded-full border border-[#e3d5c3] bg-white px-3 py-1.5 text-xs font-semibold text-[#4a2c18] hover:border-[#a64b1e] active:bg-[#f3eadc]"
-            >
-              Window
-            </button>
+          <div className="grid grid-cols-5 gap-1.5">
+            {(["u-door", "door-box", "window-1", "window-2", "blank"] as FrameTemplate[]).map(
+              (tpl) => (
+                <button
+                  key={tpl}
+                  type="button"
+                  onClick={() => loadTemplate(tpl)}
+                  className="min-h-[40px] cursor-pointer rounded-xl border border-[#e3d5c3] bg-[#faf6f0] px-1.5 py-1.5 text-center text-[11px] font-bold text-[#4a2c18] transition hover:border-[#a64b1e] hover:bg-[#fff5eb] active:scale-95"
+                >
+                  {TEMPLATE_META[tpl].label}
+                </button>
+              )
+            )}
           </div>
         </div>
 
-        {tapStart && !promptBar && (
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-[#a64b1e]/40 bg-[#fff5eb] px-3 py-2 text-xs font-bold text-[#a64b1e]">
-            <span>Tap end point on grid to draw line</span>
-            <button
-              type="button"
-              onClick={() => {
-                setTapStart(null);
-                setDragCurrent(null);
-              }}
-              className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] text-[#4a2c18]"
-            >
-              <X className="h-3 w-3" />
-              Cancel
-            </button>
-          </div>
-        )}
-
+        {/* Visual Frame Canvas */}
         <div className="relative overflow-hidden rounded-2xl border-2 border-[#d7c5ae] bg-[#fffdf9] shadow-inner">
           <svg
             ref={svgRef}
@@ -346,8 +441,10 @@ export function ManualFrameDrawer({
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
-            className="block w-full cursor-crosshair touch-none select-none"
-            aria-label="Manual wood frame drawing board"
+            className={`block w-full select-none ${
+              freehandMode ? "cursor-crosshair touch-none" : "cursor-pointer"
+            }`}
+            aria-label="Wood frame visual builder"
           >
             <defs>
               <pattern id="wood-grid" width={GRID} height={GRID} patternUnits="userSpaceOnUse">
@@ -361,11 +458,13 @@ export function ManualFrameDrawer({
                 x={SVG_W / 2}
                 y={SVG_H / 2}
                 textAnchor="middle"
-                fontSize="15"
+                fontSize="14.5"
                 fontWeight="700"
                 fill="#8c7863"
               >
-                Draw any wood line here (size pops up automatically)
+                {freehandMode
+                  ? "Drag finger or tap 2 points to draw a line"
+                  : "Tap a shape above or '+ Vertical / Horizontal' below"}
               </text>
             )}
 
@@ -381,7 +480,9 @@ export function ManualFrameDrawer({
               return (
                 <g
                   key={bar.id}
-                  onPointerDown={(e) => e.stopPropagation()}
+                  onPointerDown={(e) => {
+                    if (!freehandMode) e.stopPropagation();
+                  }}
                   onClick={(e) => {
                     e.stopPropagation();
                     openSizePrompt(bar);
@@ -394,7 +495,7 @@ export function ManualFrameDrawer({
                     x2={bar.x2}
                     y2={bar.y2}
                     stroke="transparent"
-                    strokeWidth="30"
+                    strokeWidth="34"
                     strokeLinecap="round"
                   />
                   <line
@@ -416,13 +517,13 @@ export function ManualFrameDrawer({
                     strokeLinecap="round"
                   />
                   <rect
-                    x={mx - 41}
-                    y={my - 12}
-                    width="82"
-                    height="24"
+                    x={mx - 42}
+                    y={my - 13}
+                    width="84"
+                    height="26"
                     rx="7"
                     fill={hasSize ? "#241911" : "#a64b1e"}
-                    opacity="0.95"
+                    opacity="0.96"
                   />
                   <text
                     x={mx}
@@ -461,17 +562,17 @@ export function ManualFrameDrawer({
             )}
           </svg>
 
-          {/* IMMEDIATE SIZE PROMPT POPUP OVER CANVAS */}
+          {/* GUIDED IMMEDIATE SIZE PROMPT OVERLAY */}
           {promptBar && (
-            <div className="absolute inset-0 z-20 grid place-items-center bg-[#241911]/55 p-3 backdrop-blur-[2px]">
+            <div className="absolute inset-0 z-20 grid place-items-center bg-[#241911]/60 p-3 backdrop-blur-[2px]">
               <form
                 onSubmit={savePromptSize}
-                className="w-full max-w-[340px] rounded-2xl border border-[#e3d5c3] bg-white p-4 shadow-2xl"
+                className="w-full max-w-[350px] rounded-2xl border border-[#e3d5c3] bg-white p-4 shadow-2xl"
               >
-                <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="mb-2.5 flex items-center justify-between gap-2">
                   <div>
                     <div className="text-sm font-extrabold text-[#4a2c18]">
-                      Enter Size — Piece #{promptBarIndex + 1}
+                      Piece #{promptBarIndex + 1} of {bars.length}
                     </div>
                     <div className="text-[11px] font-semibold text-[#655344]">
                       {getOrientationLabel(promptBar)} wood bar
@@ -486,6 +587,19 @@ export function ManualFrameDrawer({
                     <X className="h-4 w-4" />
                   </button>
                 </div>
+
+                {/* Copy Previous / Opposite Side Shortcut */}
+                {previousSizedBar && (
+                  <button
+                    type="button"
+                    onClick={() => applyQuickPreset(previousSizedBar.ft, previousSizedBar.inch)}
+                    className="mb-2.5 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#d7b590] bg-[#fff7ed] px-3 py-2 text-xs font-bold text-[#a64b1e] hover:bg-[#fdebd6]"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    Same as Piece #{bars.indexOf(previousSizedBar) + 1} ({previousSizedBar.ft}&apos;{" "}
+                    {previousSizedBar.inch}&quot;)
+                  </button>
+                )}
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <label className="flex flex-col gap-1 text-xs font-bold text-[#655344]">
@@ -518,11 +632,11 @@ export function ManualFrameDrawer({
                   </label>
                 </div>
 
-                {/* Quick 1-tap sizes */}
                 <div className="mt-2.5 flex flex-wrap gap-1.5">
                   {[
                     { label: "7'", f: 7, i: 0 },
                     { label: "6' 6\"", f: 6, i: 6 },
+                    { label: "5'", f: 5, i: 0 },
                     { label: "4'", f: 4, i: 0 },
                     { label: "3' 6\"", f: 3, i: 6 },
                     { label: "3'", f: 3, i: 0 },
@@ -542,25 +656,63 @@ export function ManualFrameDrawer({
                   <button
                     type="button"
                     onClick={deletePromptBar}
-                    className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-red-200 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
+                    aria-label="Delete this bar"
+                    className="grid h-[42px] w-[42px] shrink-0 cursor-pointer place-items-center rounded-xl border border-red-200 text-red-700 hover:bg-red-50"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Delete
+                    <Trash2 className="h-4 w-4" />
                   </button>
                   <button
                     type="submit"
-                    className="inline-flex min-h-[42px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#a64b1e] px-4 py-2 text-sm font-bold text-white hover:bg-[#883b15]"
+                    className="inline-flex min-h-[42px] flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl border border-[#4a2c18] bg-white px-3 py-2 text-xs font-bold text-[#4a2c18] hover:bg-[#f3eadc]"
                   >
-                    <Check className="h-4 w-4" />
-                    Save Size
+                    <Check className="h-3.5 w-3.5" />
+                    Done
                   </button>
+                  {promptBarIndex + 1 < bars.length && (
+                    <button
+                      type="button"
+                      onClick={saveAndNextBar}
+                      className="inline-flex min-h-[42px] flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl bg-[#a64b1e] px-3 py-2 text-xs font-bold text-white hover:bg-[#883b15]"
+                    >
+                      Next
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               </form>
             </div>
           )}
         </div>
 
-        {/* Compact Drawn Piece Chips + Controls (tap any chip to edit size) */}
+        {/* 1-Tap Add Wood Bar Buttons */}
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => quickAddBar("vertical")}
+            className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1 rounded-xl bg-[#4a2c18] px-2.5 py-2 text-xs font-bold text-white active:scale-95"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Vertical
+          </button>
+          <button
+            type="button"
+            onClick={() => quickAddBar("horizontal")}
+            className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1 rounded-xl bg-[#4a2c18] px-2.5 py-2 text-xs font-bold text-white active:scale-95"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Horizontal
+          </button>
+          <button
+            type="button"
+            onClick={() => quickAddBar("divider")}
+            className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-[#4a2c18] bg-white px-2.5 py-2 text-xs font-bold text-[#4a2c18] active:scale-95"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Center Bar
+          </button>
+        </div>
+
+        {/* Tap any piece chip to edit size */}
         {bars.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {bars.map((bar, idx) => (
@@ -570,24 +722,30 @@ export function ManualFrameDrawer({
                 onClick={() => openSizePrompt(bar)}
                 className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#decbb3] bg-[#faf6f0] px-2.5 py-1 text-xs font-bold text-[#4a2c18] hover:border-[#a64b1e]"
               >
-                <span>
-                  #{idx + 1}: {bar.ft}&apos; {bar.inch}&quot;
-                </span>
+                #{idx + 1}: {bar.ft}&apos; {bar.inch}&quot;
               </button>
             ))}
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <label className="flex min-h-[38px] cursor-pointer items-center gap-2 text-xs font-semibold text-[#655344]">
-            <input
-              type="checkbox"
-              checked={straightLock}
-              onChange={(e) => setStraightLock(e.target.checked)}
-              className="h-4 w-4 accent-[#a64b1e]"
-            />
-            Snap Straight (H / V)
-          </label>
+        {/* Undo / Clear / Optional Freehand Toggle */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setTapStart(null);
+              setFreehandMode((v) => !v);
+            }}
+            className={`inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+              freehandMode
+                ? "border-[#a64b1e] bg-[#fff5eb] text-[#a64b1e]"
+                : "border-[#e3d5c3] bg-white text-[#655344]"
+            }`}
+          >
+            <Pencil className="h-3.5 w-3.5" />
+            {freehandMode ? "Freehand Draw: ON" : "Freehand Draw: OFF"}
+          </button>
+
           <div className="flex gap-2">
             <button
               type="button"
@@ -598,7 +756,7 @@ export function ManualFrameDrawer({
                 setBars((prev) => prev.slice(0, -1));
               }}
               disabled={bars.length === 0}
-              className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#e3d5c3] bg-white px-3.5 py-2 text-xs font-semibold text-[#4a2c18] hover:bg-[#f3eadc] disabled:opacity-40"
+              className="inline-flex min-h-[38px] cursor-pointer items-center gap-1 rounded-lg border border-[#e3d5c3] bg-white px-3 py-1.5 text-xs font-semibold text-[#4a2c18] hover:bg-[#f3eadc] disabled:opacity-40"
             >
               <Undo2 className="h-3.5 w-3.5" />
               Undo
@@ -607,20 +765,20 @@ export function ManualFrameDrawer({
               type="button"
               onClick={() => loadTemplate("blank")}
               disabled={bars.length === 0}
-              className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#e3d5c3] bg-white px-3.5 py-2 text-xs font-semibold text-[#4a2c18] hover:bg-[#f3eadc] disabled:opacity-40"
+              className="inline-flex min-h-[38px] cursor-pointer items-center gap-1 rounded-lg border border-[#e3d5c3] bg-white px-3 py-1.5 text-xs font-semibold text-[#4a2c18] hover:bg-[#f3eadc] disabled:opacity-40"
             >
               <Eraser className="h-3.5 w-3.5" />
-              Clear All
+              Clear
             </button>
           </div>
         </div>
       </div>
 
-      {/* Right: Common Wood Size + Live Total + Add Frame to Quotation */}
+      {/* Right: Common Wood Size + Live Total + Save to Quotation */}
       <div className="flex flex-col gap-4">
         <div className="rounded-xl border border-[#e3d5c3] bg-[#fcfaf7] p-3.5 sm:p-4">
           <div className="mb-2.5">
-            <h3 className="text-sm font-bold text-[#4a2c18]">Common Wood Size (This Frame)</h3>
+            <h3 className="text-sm font-bold text-[#4a2c18]">2. Common Wood Size (This Frame)</h3>
             <p className="text-[11px] text-[#655344]">
               Choose a common wood section for this frame or enter custom width × breadth.
             </p>
@@ -707,7 +865,7 @@ export function ManualFrameDrawer({
         <div className="rounded-xl border border-[#e3d5c3] bg-white p-3.5 sm:p-4">
           <div className="mb-3 space-y-1.5 text-sm">
             <div className="flex justify-between border-b border-dashed border-[#e3d5c3] pb-1.5">
-              <span className="text-[#655344]">Total Drawn Length</span>
+              <span className="text-[#655344]">Total Length</span>
               <strong className="text-[#241911]">
                 {totalLen.normFt} ft {totalLen.normIn} in ({totalLen.decimalFt.toFixed(2)} ft)
               </strong>
@@ -722,7 +880,7 @@ export function ManualFrameDrawer({
 
           <div className="flex flex-col gap-3 rounded-xl bg-[#4a2c18] p-4 text-white sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <span className="block text-xs text-[#e4c4a2]">Live Price (Auto-shown in Quotation)</span>
+              <span className="block text-xs text-[#e4c4a2]">Estimated Frame Price</span>
               <strong className="text-2xl">₹{formatINR(calc.priceTotal)}</strong>
             </div>
             <button
@@ -748,7 +906,7 @@ export function ManualFrameDrawer({
               className="inline-flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#a64b1e] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#883b15] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
             >
               <Plus className="h-4 w-4" />
-              Save &amp; Add Another
+              Save to Quotation
             </button>
           </div>
         </div>
